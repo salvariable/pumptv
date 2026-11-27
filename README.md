@@ -92,7 +92,7 @@ The decay creates the pressure — you can't just spam taps, you have to maintai
 
 ## Network viewer
 
-`/play` shows a **network viewer** card next to the game; the controller has a small `RED · n ms` pill that opens the same data in a bottom sheet. It answers "how far is each screen from the server, and how long does a PUMP take to reach the TV?"
+`/play` gives half the screen to a **live network map**: the route a PUMP takes from the phone, through Railway's edge, to the server and back down to the TV. Every tap launches a packet that travels that route; every ping sends a small probe out and back. The headline number is the one a non-engineer cares about — *how long your tap takes to reach the TV* — and underneath sit RTT, p95, sample count, edge POP, region, transport and the physical minimum (straight-line distance at the speed of light in fiber). The controller gets the same view in a bottom sheet from its `ping · ver mapa` pill.
 
 ### What it measures, and how
 
@@ -103,11 +103,13 @@ The decay creates the pressure — you can't just spam taps, you have to maintai
 | Server region | `RAILWAY_REPLICA_REGION` (e.g. `us-east4-eqdc4a`) mapped to a city | `local` in dev. |
 | RTT per leg | Own ping over Socket.IO: every 2 s each screen emits `net:ping` and times the ack with `performance.now()`. Mean and p95 over the last 20 samples. | Phone ↔ server and server ↔ TV. |
 | PUMP end to end | ½ RTT(phone) + ½ RTT(TV) | An estimate of the one-way path phone → server → TV; it assumes symmetric legs. |
-| Map | Inline SVG, equirectangular, Natural Earth 110m land outline baked into `src/components/world-land.ts` | No map library; the view zooms to fit the points. |
+| Map | Inline SVG, equirectangular, Natural Earth 110m land outline baked into `src/components/world-land.ts` | No map library. The view fits the route and leaves room for the overlays. |
+| Packet animation | `requestAnimationFrame` moving dots along the SVG arcs with `getPointAtLength`; uplink lasts ½ RTT(phone), downlink ½ RTT(TV) | Slowed down 5× (with a 450 ms floor per leg) so it can be seen; the card says when the floor kicks in. |
+| Physical minimum | Straight-line km between the route's points ÷ 200 km/ms (light in fiber) | A floor no network can beat; compare it with the measured number. |
 
 ### Privacy
 
-Each screen only receives **its own** location plus the server's. The other screen of the session gets your **latency numbers only** (`net:peer-stats`: mean, p95, last, n) — never your IP, city or edge.
+Locations are city-level from the local GeoIP file; **an IP address never leaves the server**. A screen's city and edge are shared with the screen it is paired with (the TV and the phone that scanned its QR) so both can draw the full route, and they appear on the public `/dashboard`. Nothing is persisted: it all lives in memory and is gone on the next deploy.
 
 ### Hop by hop: not shown
 
@@ -129,7 +131,12 @@ npm run geoip   # → data/dbip-city-lite.mmdb (override the path with GEOIP_DB)
 |---------|-------|----------|---------|
 | Any screen | `net:hello` (ack) | Server | Own location, edge, server region, hop-by-hop probe result |
 | Any screen | `net:ping` (ack) | Server | RTT sample |
-| Any screen | `net:stats` | Server → other screen (`net:peer-stats`) | Share mean/p95 only |
+| Any screen | `net:stats` | Server → other screen (`net:peer-stats`) | Share mean/p95 plus the sender's city and edge |
+| Dashboard | `dashboard:watch` | Server → `dashboard:update` every 2 s | Live screens, recent visits, totals |
+
+## Dashboard
+
+`/dashboard` is for humans only: who is playing right now (map with a live line from each city to the server, current ping, mean/p95, pumps, time connected), the leaderboard of human scores with the city they were set from, and the last visits. Scores are validated on the server and agent scores are rejected; the old agent test dashboard and its `/api/agent-results` and `/api/run-agents` endpoints are gone (the scripts in `agents/` still run locally against a server).
 
 ---
 
@@ -173,13 +180,13 @@ Then open `http://<your-ip>:3000` on both devices.
 ```
 pumptv/
 ├── server.ts                          # Custom HTTP + Socket.IO server
-├── net/                               # Network viewer, server side (GeoIP, edge/region table, traceroute probe)
+├── net/                               # Server side: GeoIP, edge/region table, traceroute probe, live registry
 ├── scripts/geoip-download.mjs         # Fetches DB-IP Lite City into data/
 ├── src/
 │   ├── app/
 │   │   ├── play/page.tsx              # TV/desktop game screen
 │   │   └── controller/[sessionId]/   # Mobile controller
-│   ├── components/                    # NetCard / NetPill, WorldMap (SVG)
+│   ├── components/net/                # NetPanel/NetPill, RouteMap (animated route), LiveMap (dashboard), route geometry
 │   └── lib/
 │       ├── socket.ts                  # Socket.IO client singleton
 │       └── useNetStats.ts             # Ping loop, mean/p95, peer stats
