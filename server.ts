@@ -20,7 +20,15 @@ interface Session {
   controllerSocketId: string | null
   status: 'waiting' | 'connected'
   pair: string // random key that groups the two screens on /dashboard
+  // Per-tab ids sent by the clients, so a screen that reconnects with a new socket can take its seat back.
+  playClient?: string
+  controllerClient?: string
+  dropTimer?: ReturnType<typeof setTimeout>
 }
+
+// How long a session survives without its TV before the phone is told the host left.
+// Covers a TV tab reconnecting, a laptop waking up, or a server restart (deploy).
+const PLAY_GRACE_MS = 30_000
 
 const sessions = new Map<string, Session>()
 
@@ -110,29 +118,53 @@ app.prepare().then(async () => {
       socket.emit('dashboard:update', live.snapshot(serverPoint()))
     })
 
-    socket.on('create-session', (callback: (data: { sessionId: string }) => void) => {
+    const alive = (id: string | null) => !!id && id !== socket.id && io.sockets.sockets.has(id)
+    const clientOf = (data: unknown) => {
+      const c = (data as { client?: unknown } | null)?.client
+      return typeof c === 'string' ? c.slice(0, 40) : undefined
+    }
+
+    socket.on('create-session', (...args: unknown[]) => {
+      const callback = args.find(a => typeof a === 'function') as ((data: { sessionId: string }) => void) | undefined
+      if (!callback) return
       let sessionId = generateSessionId()
       while (sessions.has(sessionId)) sessionId = generateSessionId()
       const pair = live.newPairKey()
-      sessions.set(sessionId, { playSocketId: socket.id, controllerSocketId: null, status: 'waiting', pair })
+      sessions.set(sessionId, { playSocketId: socket.id, controllerSocketId: null, status: 'waiting', pair, playClient: clientOf(args[0]) })
       live.register(socket.id, 'play', pair, hello())
       callback({ sessionId })
     })
 
-    socket.on('claim-session', (data: { sessionId: string }, callback: (data: { ok?: boolean; error?: string }) => void) => {
-      const session = sessions.get(data.sessionId)
-      if (!session) { callback({ error: 'Session not found' }); return }
-      if (session.playSocketId) { callback({ error: 'Session already has a play screen' }); return }
+    // A TV (re)claims its session: after a reconnect, or after a server restart wiped memory.
+    socket.on('claim-session', (data: { sessionId: string; client?: string }, callback: (data: { ok?: boolean; error?: string }) => void) => {
+      if (typeof callback !== 'function') return
+      const sessionId = String(data?.sessionId ?? '')
+      const client = clientOf(data)
+      let session = sessions.get(sessionId)
+      if (!session) {
+        if (!/^[A-Z0-9]{6}$/.test(sessionId)) { callback({ error: 'Session not found' }); return }
+        session = { playSocketId: null, controllerSocketId: null, status: 'waiting', pair: live.newPairKey() }
+        sessions.set(sessionId, session)
+      }
+      if (alive(session.playSocketId) && session.playClient !== client) { callback({ error: 'Session already has a play screen' }); return }
+      clearTimeout(session.dropTimer)
       session.playSocketId = socket.id
+      session.playClient = client
       live.register(socket.id, 'play', session.pair, hello())
+      if (session.controllerSocketId) socket.emit('controller-connected')
       callback({ ok: true })
     })
 
-    socket.on('join-session', (data: { sessionId: string }, callback: (data: { ok?: boolean; error?: string }) => void) => {
-      const session = sessions.get(data.sessionId)
+    socket.on('join-session', (data: { sessionId: string; client?: string }, callback: (data: { ok?: boolean; error?: string }) => void) => {
+      if (typeof callback !== 'function') return
+      const session = sessions.get(String(data?.sessionId ?? ''))
+      const client = clientOf(data)
       if (!session) { callback({ error: 'Session not found' }); return }
-      if (session.controllerSocketId) { callback({ error: 'Session already has a controller' }); return }
+      // The same phone coming back (new socket, same tab) takes its seat even if the old socket
+      // has not timed out yet; a different phone is refused while the seat is taken.
+      if (alive(session.controllerSocketId) && session.controllerClient !== client) { callback({ error: 'Session already has a controller' }); return }
       session.controllerSocketId = socket.id
+      session.controllerClient = client
       session.status = 'connected'
       live.register(socket.id, 'controller', session.pair, hello())
       if (session.playSocketId) io.to(session.playSocketId).emit('controller-connected')
@@ -206,8 +238,13 @@ app.prepare().then(async () => {
           if (session.playSocketId) io.to(session.playSocketId).emit('controller-disconnected')
         }
         if (session.playSocketId === socket.id) {
-          if (session.controllerSocketId) io.to(session.controllerSocketId).emit('play-disconnected')
-          sessions.delete(sessionId)
+          session.playSocketId = null
+          clearTimeout(session.dropTimer)
+          session.dropTimer = setTimeout(() => {
+            if (session.playSocketId) return
+            if (session.controllerSocketId) io.to(session.controllerSocketId).emit('play-disconnected')
+            sessions.delete(sessionId)
+          }, PLAY_GRACE_MS)
         }
       }
     })

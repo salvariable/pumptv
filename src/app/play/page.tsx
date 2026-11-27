@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { getSocket } from '@/lib/socket'
+import { getClientId, getSocket } from '@/lib/socket'
 import { NetPanel } from '@/components/net/NetPanel'
 
 type Status = 'waiting-controller' | 'ready' | 'inflating' | 'success'
@@ -101,13 +101,23 @@ export default function PlayScreen() {
   useEffect(() => {
     const socket = getSocket()
 
-    socket.emit('create-session', ({ sessionId: sid }: { sessionId: string }) => {
+    socket.emit('create-session', { client: getClientId() }, ({ sessionId: sid }: { sessionId: string }) => {
       setSessionId(sid)
       sessionIdRef.current = sid
       setControllerUrl(`${window.location.origin}/controller/${sid}`)
     })
 
-    socket.on('controller-connected', () => updateStatus('ready'))
+    // After a dropped connection (sleep, network change, server restart) the socket comes back
+    // with a new id: take the session back so the phone keeps working without rescanning.
+    const reclaim = () => {
+      if (sessionIdRef.current) socket.emit('claim-session', { sessionId: sessionIdRef.current, client: getClientId() }, () => {})
+    }
+    socket.io.on('reconnect', reclaim)
+
+    // Only leave the pairing screen; a phone that re-attaches mid-game must not reset the round.
+    socket.on('controller-connected', () => {
+      if (statusRef.current === 'waiting-controller') updateStatus('ready')
+    })
 
     socket.on('controller-disconnected', () => {
       stopDecay()
@@ -129,6 +139,7 @@ export default function PlayScreen() {
     })
 
     return () => {
+      socket.io.off('reconnect', reclaim)
       socket.off('controller-connected')
       socket.off('controller-disconnected')
       socket.off('game-start')

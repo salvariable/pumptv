@@ -1,6 +1,6 @@
 'use client'
 import { use, useEffect, useRef, useState } from 'react'
-import { getSocket } from '@/lib/socket'
+import { getClientId, getSocket } from '@/lib/socket'
 import { NetPill } from '@/components/net/NetPanel'
 
 type ControllerStatus = 'joining' | 'waiting-start' | 'playing' | 'finished' | 'disconnected' | 'error'
@@ -12,18 +12,34 @@ export default function ControllerScreen({ params }: { params: Promise<{ session
   const [errorMsg, setErrorMsg] = useState('')
   const [isPressed, setIsPressed] = useState(false)
   const sessionRef = useRef(sessionId)
+  const joinRef = useRef<(retries?: number) => void>(() => {})
 
   useEffect(() => {
     const socket = getSocket()
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
 
-    socket.emit('join-session', { sessionId }, (res: { ok?: boolean; error?: string }) => {
-      if (res.error) {
-        setErrorMsg(res.error)
-        setStatus('error')
-      } else {
-        setStatus('waiting-start')
-      }
-    })
+    // Join (or re-join after a reconnect). "Session not found" right after a server restart just
+    // means the TV has not reclaimed it yet, so retry for a few seconds before giving up.
+    const join = (retries = 0) => {
+      clearTimeout(retryTimer)
+      socket.emit('join-session', { sessionId, client: getClientId() }, (res: { ok?: boolean; error?: string }) => {
+        if (res.error) {
+          if (res.error === 'Session not found' && retries > 0) {
+            retryTimer = setTimeout(() => join(retries - 1), 1500)
+            return
+          }
+          setErrorMsg(res.error)
+          setStatus('error')
+        } else {
+          // Keep "finished" so PLAY AGAIN still works; anything else starts from READY.
+          setStatus(s => (s === 'finished' ? s : 'waiting-start'))
+        }
+      })
+    }
+    joinRef.current = join
+    join()
+    const rejoin = () => join(10)
+    socket.io.on('reconnect', rejoin)
 
     socket.on('game-started', () => {
       setPumps(0)
@@ -35,6 +51,8 @@ export default function ControllerScreen({ params }: { params: Promise<{ session
     socket.on('play-disconnected', () => setStatus('disconnected'))
 
     return () => {
+      clearTimeout(retryTimer)
+      socket.io.off('reconnect', rejoin)
       socket.off('game-started')
       socket.off('game-over')
       socket.off('play-disconnected')
@@ -74,6 +92,7 @@ export default function ControllerScreen({ params }: { params: Promise<{ session
           <div style={styles.centeredMessage}>
             <p style={{ ...styles.messageText, color: '#ef4444' }}>Error</p>
             <p style={styles.subText}>{errorMsg}</p>
+            <button style={styles.retryBtn} onPointerDown={() => { setStatus('joining'); joinRef.current(5) }}>RETRY</button>
           </div>
         )}
 
@@ -114,7 +133,8 @@ export default function ControllerScreen({ params }: { params: Promise<{ session
         {status === 'disconnected' && (
           <div style={styles.centeredMessage}>
             <p style={{ ...styles.messageText, color: '#ef4444' }}>Disconnected</p>
-            <p style={styles.subText}>The host closed the session.</p>
+            <p style={styles.subText}>The host closed the session. If the TV is still open, try again.</p>
+            <button style={styles.retryBtn} onPointerDown={() => { setStatus('joining'); joinRef.current(5) }}>RETRY</button>
           </div>
         )}
 
@@ -242,6 +262,19 @@ const styles: Record<string, React.CSSProperties> = {
     color: '#fff',
     cursor: 'pointer',
     boxShadow: '0 0 40px rgba(99,102,241,0.45)',
+    WebkitTapHighlightColor: 'transparent',
+  },
+  retryBtn: {
+    marginTop: 8,
+    padding: '14px 40px',
+    fontSize: 16,
+    fontWeight: 800,
+    letterSpacing: 3,
+    background: 'rgba(255,255,255,0.06)',
+    border: '1px solid rgba(255,255,255,0.2)',
+    borderRadius: 12,
+    color: '#fff',
+    cursor: 'pointer',
     WebkitTapHighlightColor: 'transparent',
   },
   playArea: {
