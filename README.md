@@ -90,6 +90,49 @@ The decay creates the pressure — you can't just spam taps, you have to maintai
 
 ---
 
+## Network viewer
+
+`/play` shows a **network viewer** card next to the game; the controller has a small `RED · n ms` pill that opens the same data in a bottom sheet. It answers "how far is each screen from the server, and how long does a PUMP take to reach the TV?"
+
+### What it measures, and how
+
+| Item | Source | Notes |
+|------|--------|-------|
+| Approximate client location (city, country) | Client IP from `x-forwarded-for` → `x-real-ip` → socket address in the Socket.IO handshake, looked up in a **local** [DB-IP Lite City](https://db-ip.com/db/download/ip-to-city-lite) file | No external API ever sees a visitor's IP. Private/LAN IPs show "red local". |
+| Railway edge | `x-railway-edge` header (POP id, e.g. `iad1`, `mex1`) mapped to a city by a static table in `net/places.ts` | `local` in dev. |
+| Server region | `RAILWAY_REPLICA_REGION` (e.g. `us-east4-eqdc4a`) mapped to a city | `local` in dev. |
+| RTT per leg | Own ping over Socket.IO: every 2 s each screen emits `net:ping` and times the ack with `performance.now()`. Mean and p95 over the last 20 samples. | Phone ↔ server and server ↔ TV. |
+| PUMP end to end | ½ RTT(phone) + ½ RTT(TV) | An estimate of the one-way path phone → server → TV; it assumes symmetric legs. |
+| Map | Inline SVG, equirectangular, Natural Earth 110m land outline baked into `src/components/world-land.ts` | No map library; the view zooms to fit the points. |
+
+### Privacy
+
+Each screen only receives **its own** location plus the server's. The other screen of the session gets your **latency numbers only** (`net:peer-stats`: mean, p95, last, n) — never your IP, city or edge.
+
+### Hop by hop: not shown
+
+Node cannot read the ICMP "time exceeded" replies a traceroute needs, so hops would require a system `tracepath`/`traceroute` binary and a network that lets ICMP back in. Railway containers run without `CAP_NET_RAW` and ICMP is commonly filtered there. Rather than simulate hops, the server runs a 3-hop trace to `1.1.1.1` once at startup and the card reports the real result (on a laptop it usually works; on Railway expect "no binary" or "no hop answered"). Even where it works, a trace would run server → client and the last hops near the visitor usually drop ICMP, so the card sticks to the legs the app can actually measure.
+
+### GeoIP database
+
+The DB is not committed (≈ 100+ MB, refreshed monthly). Download it once:
+
+```bash
+npm run geoip   # → data/dbip-city-lite.mmdb (override the path with GEOIP_DB)
+```
+
+`npm run build` also fetches it when it is missing (`--if-missing`), so a fresh host such as Railway gets it with no extra config; if the download fails the build still passes and the card says "sin base GeoIP". Attribution (required by CC BY 4.0) is shown in the card: *IP Geolocation by DB-IP*.
+
+### Socket.IO events
+
+| Emitter | Event | Receiver | Purpose |
+|---------|-------|----------|---------|
+| Any screen | `net:hello` (ack) | Server | Own location, edge, server region, hop-by-hop probe result |
+| Any screen | `net:ping` (ack) | Server | RTT sample |
+| Any screen | `net:stats` | Server → other screen (`net:peer-stats`) | Share mean/p95 only |
+
+---
+
 ## Tech stack
 
 | Layer | Choice | Why |
@@ -130,12 +173,16 @@ Then open `http://<your-ip>:3000` on both devices.
 ```
 pumptv/
 ├── server.ts                          # Custom HTTP + Socket.IO server
+├── net/                               # Network viewer, server side (GeoIP, edge/region table, traceroute probe)
+├── scripts/geoip-download.mjs         # Fetches DB-IP Lite City into data/
 ├── src/
 │   ├── app/
 │   │   ├── play/page.tsx              # TV/desktop game screen
 │   │   └── controller/[sessionId]/   # Mobile controller
+│   ├── components/                    # NetCard / NetPill, WorldMap (SVG)
 │   └── lib/
-│       └── socket.ts                  # Socket.IO client singleton
+│       ├── socket.ts                  # Socket.IO client singleton
+│       └── useNetStats.ts             # Ping loop, mean/p95, peer stats
 ```
 
 ---
