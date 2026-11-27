@@ -89,7 +89,7 @@ The **Network** view (a tab on the TV and on the phone) is the technical close-u
 
 | Item | Source | Notes |
 |------|--------|-------|
-| Approximate client location (city, country) | Client IP from `x-forwarded-for` → `x-real-ip` → socket address in the Socket.IO handshake, looked up in a **local** [DB-IP Lite City](https://db-ip.com/db/download/ip-to-city-lite) file | No external API ever sees a visitor's IP. Private/LAN IPs show "local network". |
+| Approximate client location (city, country) | Client IP from `x-forwarded-for` → `x-real-ip` → socket address in the Socket.IO handshake, looked up in a **local** [DB-IP Lite City](https://db-ip.com/db/download/ip-to-city-lite) file | No external API ever sees a visitor's IP. Private/LAN IPs show "local network". In dev, `DEV_CLIENT_IP` pretends every visitor has that IP (never in production). |
 | Railway edge | `x-railway-edge` header (POP id, e.g. `iad1`, `mex1`) mapped to a city by a static table in `net/places.ts` | `local` in dev. |
 | Server region | `RAILWAY_REPLICA_REGION` (e.g. `us-east4-eqdc4a`) mapped to a city | `local` in dev. |
 | RTT per leg | Own ping over Socket.IO: every 2 s each screen emits `net:ping` and times the ack with `performance.now()`. Mean and p95 over the last 20 samples. | Phone ↔ server and server ↔ TV. |
@@ -155,6 +155,12 @@ npm run dev
 ```
 
 Open `http://localhost:3000` on your desktop.
+
+To see the real map locally, fake a visitor and a region:
+
+```bash
+DEV_CLIENT_IP=200.45.191.35 RAILWAY_REPLICA_REGION=us-west2 npm run dev   # Buenos Aires → California
+```
 
 To test from your phone, find your local IP:
 

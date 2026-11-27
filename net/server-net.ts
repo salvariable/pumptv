@@ -34,6 +34,8 @@ export async function initNet() {
 }
 
 export function clientIp(headers: IncomingHttpHeaders, address: string): string {
+  // Local dev only: pretend every visitor comes from this IP, to see the real map without deploying.
+  if (process.env.DEV_CLIENT_IP && process.env.NODE_ENV !== 'production') return process.env.DEV_CLIENT_IP
   const fwd = headers['x-forwarded-for']
   const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0]?.trim()
   const real = headers['x-real-ip']
