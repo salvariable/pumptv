@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { WORLD_LAND_PATH } from './world-land'
-import { buildRoute, type RouteNode } from './net/route'
+import { buildRoute, WORLD_COPIES, type RouteNode } from './net/route'
 import { fitView } from './net/RouteMap'
 import { serverNow } from '@/lib/socket'
 import { balloonAt, WIN, type RoomState } from '@/lib/room'
@@ -298,7 +298,9 @@ export function GameScene({ state, net, onPlay }: { state: RoomState; net: Net; 
         {/* Backdrop: a dim map, faded toward the balloon's side */}
         {geom?.geo && (
           <g transform={geom.land}>
-            <path d={WORLD_LAND_PATH} fill="rgba(129,140,248,0.06)" stroke="rgba(129,140,248,0.18)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+            {WORLD_COPIES.map(dx => (
+              <path key={dx} transform={`translate(${dx} 0)`} d={WORLD_LAND_PATH} fill="rgba(129,140,248,0.06)" stroke="rgba(129,140,248,0.18)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+            ))}
           </g>
         )}
         <rect x={0} y={0} width={w} height={h} fill="url(#scene-fade)" />

@@ -74,10 +74,15 @@ export function buildRoute(role: 'play' | 'controller', hello: NetHello | null, 
   // Place every stop: real projection, or a fixed arch for local dev.
   const placed: { stop: Stop; x: number; y: number; half: 'up' | 'down' | 'mid' }[] = []
   const present = stops.map((s, i) => ({ s, i })).filter(({ s }) => !!s && (!geo || (s.lat != null && s.lon != null)))
+  // Every stop is placed within 180° of longitude of the server, so a Tokyo ⇄ California route
+  // crosses the Pacific instead of going the long way around; x can then fall outside 0–360,
+  // which is why the maps draw the land three times side by side (see WORLD_COPIES).
+  const serverX = (hello.server.lon ?? 0) + 180
+  const nearServer = (x: number) => x - 360 * Math.round((x - serverX) / 360)
   present.forEach(({ s, i }, k) => {
     const half = i < serverIndex ? 'up' : i > serverIndex ? 'down' : 'mid'
     if (geo) {
-      placed.push({ stop: s!, x: s!.lon! + 180, y: 90 - s!.lat!, half })
+      placed.push({ stop: s!, x: nearServer(s!.lon! + 180), y: 90 - s!.lat!, half })
     } else {
       const t = present.length === 1 ? 0.5 : k / (present.length - 1)
       placed.push({ stop: s!, x: 40 + t * 280, y: 150 - Math.sin(t * Math.PI) * 100, half })
@@ -133,3 +138,6 @@ export function arcPath(list: RouteNode[]): string {
   }
   return d
 }
+
+/** x offsets for drawing the world outline three times, so routes unwrapped past ±180° still have land under them. */
+export const WORLD_COPIES = [-360, 0, 360]

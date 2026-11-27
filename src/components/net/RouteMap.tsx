@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { WORLD_LAND_PATH } from '../world-land'
-import { arcPath, type Route, type RouteNode } from './route'
+import { arcPath, WORLD_COPIES, type Route, type RouteNode } from './route'
 
 // Animation is slowed down so a ~100 ms hop is visible; the numbers on screen stay real.
 export const SLOWMO = 5
@@ -232,10 +232,12 @@ export function RouteMap({ route, pad, pumps, pingSeq, pingFrom, timings }: Prop
               <line key={lat} x1={-360} x2={720} y1={90 - lat} y2={90 - lat}
                 stroke="rgba(129,140,248,0.08)" strokeWidth={1 * px} strokeDasharray={lat === 0 ? `${4 * px} ${4 * px}` : undefined} />
             ))}
-            {[-120, -60, 0, 60, 120].map(lon => (
+            {[-480, -420, -360, -300, -240, -180, -120, -60, 0, 60, 120, 180, 240, 300].map(lon => (
               <line key={lon} y1={-90} y2={270} x1={lon + 180} x2={lon + 180} stroke="rgba(129,140,248,0.05)" strokeWidth={1 * px} />
             ))}
-            <path d={WORLD_LAND_PATH} fill="rgba(129,140,248,0.10)" stroke="rgba(165,180,252,0.28)" strokeWidth={0.8 * px} />
+            {WORLD_COPIES.map(dx => (
+              <path key={dx} transform={`translate(${dx} 0)`} d={WORLD_LAND_PATH} fill="rgba(129,140,248,0.10)" stroke="rgba(165,180,252,0.28)" strokeWidth={0.8 * px} />
+            ))}
           </>
         ) : (
           <text x={view.x + view.w / 2} y={view.y + view.h - 24 * px} textAnchor="middle" fontSize={11 * px} fill="rgba(255,255,255,0.25)" letterSpacing={3 * px}>

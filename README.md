@@ -67,7 +67,7 @@ The TV computes the same formula every frame with its estimate of the server clo
 
 ### The route behind the balloon
 
-The game screen draws the measured route (phone → edge → server → edge → TV) on a dim world map, framed to the route, with a tether from your city to the balloon. When a tap arrives the whole route lights up, tail chasing toward the balloon, and the balloon reacts at once. The TV only learns about a tap when it arrives, so the trail shows where the air *went* rather than replaying the trip late, which would double the delay you feel.
+The game screen draws the measured route (phone → edge → server → edge → TV) on a dim world map, framed to the route, with a tether from your city to the balloon. When a tap arrives the whole route lights up, tail chasing toward the balloon, and the balloon reacts at once. The TV only learns about a tap when it arrives, so the trail shows where the air *went* rather than replaying the trip late, which would double the delay you feel. Routes are drawn within 180° of the server, so Tokyo ⇄ California crosses the Pacific.
 
 ### Clock sync and one-way latency
 

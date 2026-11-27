@@ -1,3 +1,10 @@
+## 2026-11-27 — Routes drawn within 180° of the server
+- **Context:** A visitor in Tokyo with the server in California got a route drawn the long way around (across Asia and Europe) and a map zoomed out to the whole world, because x = lon + 180 is linear.
+- **Options:** great-circle paths with a real projection library; split lines at the antimeridian; unwrap each stop's longitude to within 180° of the server and draw the land outline three times.
+- **Decision:** unwrap relative to the server, land drawn at −360/0/+360.
+- **Why:** the server is the hub of every route, so "nearest copy of each city to the server" is always the short way; it is a few lines in `route.ts` and keeps the equirectangular SVG with no map library.
+- **Discarded:** a projection library (heavy for a handful of points); splitting lines (the route would leave one side of the screen and come back on the other).
+
 ## 2026-11-27 — Game screen: balloon in front, route on a dim map, a trail instead of a replay
 - **Context:** With the network map as the hero the game stopped being exciting; a first redesign put a small balloon on the map, in the sea. Salvador wanted the balloon back as the hero, the map kept for scale, and the site in English.
 - **Options:** balloon and map in separate panels (before); balloon placed on the map at the TV's city; balloon as a foreground object with the route on a dim, faded map behind and a tether to it. For each tap: replay the trip at real speed once the TV hears of it, or light the whole route at once with the tail chasing toward the balloon.
