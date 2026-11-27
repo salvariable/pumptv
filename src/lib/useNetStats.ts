@@ -16,13 +16,15 @@ function summarize(samples: number[]): RttStats | null {
 
 /**
  * Pings the server over Socket.IO every 2 s (ack round trip), keeps the last 20 RTTs
- * and shares mean/p95 with the other screen of the session. Only latency travels
- * between players; location stays with each client.
+ * and shares mean/p95 with the other screen of the session (the server adds this
+ * screen's city and edge so the pair can draw the whole route).
  */
 export function useNetStats() {
   const [hello, setHello] = useState<NetHello | null>(null)
   const [own, setOwn] = useState<RttStats | null>(null)
   const [peer, setPeer] = useState<PeerStats | null>(null)
+  const [seq, setSeq] = useState(0) // increments on every ping sample (drives the ping animation)
+  const [transport, setTransport] = useState<string>('…')
 
   useEffect(() => {
     const socket = getSocket()
@@ -39,6 +41,8 @@ export function useNetStats() {
         if (samples.length > WINDOW) samples.shift()
         const stats = summarize(samples)
         setOwn(stats)
+        setSeq(n => n + 1)
+        setTransport(socket.io.engine?.transport?.name ?? '…')
         if (stats) socket.emit('net:stats', stats)
       })
     }
@@ -63,5 +67,5 @@ export function useNetStats() {
     }
   }, [])
 
-  return { hello, own, peer }
+  return { hello, own, peer, seq, transport }
 }

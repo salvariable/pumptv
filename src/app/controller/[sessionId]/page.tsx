@@ -1,7 +1,7 @@
 'use client'
 import { use, useEffect, useRef, useState } from 'react'
 import { getSocket } from '@/lib/socket'
-import { NetPill } from '@/components/NetCard'
+import { NetPill } from '@/components/net/NetPanel'
 
 type ControllerStatus = 'joining' | 'waiting-start' | 'playing' | 'finished' | 'disconnected' | 'error'
 
@@ -146,7 +146,7 @@ export default function ControllerScreen({ params }: { params: Promise<{ session
           </div>
         )}
       </div>
-      <NetPill />
+      <NetPill pumps={pumps} />
     </div>
   )
 }

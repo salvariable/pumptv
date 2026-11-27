@@ -2,8 +2,9 @@ import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { parse } from 'url'
 import next from 'next'
 import { Server } from 'socket.io'
-import { buildHello, initNet } from './net/server-net'
-import type { PeerStats, RttStats } from './src/lib/net-types'
+import { buildHello, initNet, placeFor, serverPoint } from './net/server-net'
+import * as live from './net/live'
+import type { HumanScore, NetHello, PeerStats, RttStats } from './src/lib/net-types'
 
 const dev = process.env.NODE_ENV !== 'production'
 const hostname = '0.0.0.0'
@@ -18,6 +19,7 @@ interface Session {
   playSocketId: string | null
   controllerSocketId: string | null
   status: 'waiting' | 'connected'
+  pair: string // random key that groups the two screens on /dashboard
 }
 
 const sessions = new Map<string, Session>()
@@ -28,79 +30,12 @@ function generateSessionId(): string {
 
 // ─── Leaderboard store ───────────────────────────────────────────────────────
 
-interface Score {
-  name: string
-  pumps: number
-  timeMs: number
-  type: 'human' | 'agent'
-  agentId?: string
-  timestamp: number
-}
+const scores: HumanScore[] = []
 
-const scores: Score[] = []
-
-function addScore(score: Score) {
+function addScore(score: HumanScore) {
   scores.push(score)
   scores.sort((a, b) => a.timeMs - b.timeMs)
   if (scores.length > 50) scores.pop()
-}
-
-// ─── Agent result store ───────────────────────────────────────────────────────
-
-interface StoredResult {
-  name: string
-  passed: boolean
-  lines: string[]
-  metrics: Record<string, number>
-  timestamp: number
-  durationMs: number
-}
-
-const AGENT_NAMES = ['speed-demon', 'average-human', 'strategist', 'survivor', 'q-learner', 'bandit', 'neural-net']
-const agentHistory = new Map<string, StoredResult[]>(AGENT_NAMES.map(n => [n, []]))
-const agentRecords = new Map<string, StoredResult>()
-let runStatus: 'idle' | 'running' = 'idle'
-
-function isBetter(existing: StoredResult | undefined, next: StoredResult): boolean {
-  if (!existing) return next.passed
-  if (!next.passed) return false
-  const m = next.metrics, e = existing.metrics
-  if (m.timeMs && e.timeMs) return m.timeMs < e.timeMs
-  return false
-}
-
-function storeResult(result: StoredResult) {
-  const history = agentHistory.get(result.name) ?? []
-  history.push(result)
-  if (history.length > 20) history.shift()
-  agentHistory.set(result.name, history)
-  if (isBetter(agentRecords.get(result.name), result)) {
-    agentRecords.set(result.name, result)
-  }
-}
-
-async function runAgentsBackground() {
-  if (runStatus === 'running') return
-  runStatus = 'running'
-  try {
-    const { runSpeedDemon }   = await import('./agents/speed-demon.js')
-    const { runAverageHuman } = await import('./agents/average-human.js')
-    const { runStrategist }   = await import('./agents/strategist.js')
-    const { runSurvivor }     = await import('./agents/survivor.js')
-    const { runQLearner }     = await import('./agents/q-learner.js')
-    const { runBandit }       = await import('./agents/bandit.js')
-    const { runNeuralNet }    = await import('./agents/neural-net.js')
-
-    for (const run of [runSpeedDemon, runAverageHuman, runStrategist, runSurvivor, runQLearner, runBandit, runNeuralNet]) {
-      const start = Date.now()
-      const result = await run()
-      storeResult({ ...result, timestamp: Date.now(), durationMs: Date.now() - start })
-    }
-  } catch (err) {
-    console.error('[agents] run failed:', err)
-  } finally {
-    runStatus = 'idle'
-  }
 }
 
 // ─── HTTP API handlers ────────────────────────────────────────────────────────
@@ -116,35 +51,9 @@ function readBody(req: IncomingMessage): Promise<string> {
 function handleApiSession(res: ServerResponse) {
   let sessionId = generateSessionId()
   while (sessions.has(sessionId)) sessionId = generateSessionId()
-  sessions.set(sessionId, { playSocketId: null, controllerSocketId: null, status: 'waiting' })
+  sessions.set(sessionId, { playSocketId: null, controllerSocketId: null, status: 'waiting', pair: live.newPairKey() })
   res.writeHead(200, { 'Content-Type': 'application/json' })
   res.end(JSON.stringify({ sessionId }))
-}
-
-function handleGetAgentResults(res: ServerResponse) {
-  const data = {
-    status: runStatus,
-    agents: AGENT_NAMES.map(name => ({
-      name,
-      lastRun: agentHistory.get(name)?.at(-1) ?? null,
-      record:  agentRecords.get(name) ?? null,
-      history: agentHistory.get(name) ?? [],
-    })),
-  }
-  res.writeHead(200, { 'Content-Type': 'application/json' })
-  res.end(JSON.stringify(data))
-}
-
-async function handlePostAgentResults(req: IncomingMessage, res: ServerResponse) {
-  const body = await readBody(req)
-  try {
-    storeResult(JSON.parse(body) as StoredResult)
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ ok: true }))
-  } catch {
-    res.writeHead(400)
-    res.end()
-  }
 }
 
 function handleGetScores(res: ServerResponse) {
@@ -152,26 +61,21 @@ function handleGetScores(res: ServerResponse) {
   res.end(JSON.stringify(scores))
 }
 
+// Humans only: the TV posts after a win. The city comes from the request IP (GeoIP), never the IP itself.
 async function handlePostScore(req: IncomingMessage, res: ServerResponse) {
   const body = await readBody(req)
   try {
-    addScore(JSON.parse(body) as Score)
+    const raw = JSON.parse(body)
+    const name = String(raw.name ?? '').toUpperCase().replace(/[^A-Z0-9?]/g, '').slice(0, 3) || '???'
+    const pumps = Math.round(Number(raw.pumps))
+    const timeMs = Math.round(Number(raw.timeMs))
+    if (raw.type !== 'human' || !(pumps > 0 && pumps < 10_000) || !(timeMs > 500 && timeMs < 600_000)) throw new Error('bad score')
+    addScore({ name, pumps, timeMs, place: placeFor(req.headers, req.socket.remoteAddress ?? ''), timestamp: Date.now() })
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ ok: true }))
   } catch {
     res.writeHead(400); res.end()
   }
-}
-
-function handleRunAgents(res: ServerResponse) {
-  if (runStatus === 'running') {
-    res.writeHead(409, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ error: 'Already running' }))
-    return
-  }
-  res.writeHead(202, { 'Content-Type': 'application/json' })
-  res.end(JSON.stringify({ ok: true }))
-  runAgentsBackground()
 }
 
 // ─── App bootstrap ────────────────────────────────────────────────────────────
@@ -182,9 +86,6 @@ app.prepare().then(async () => {
   const httpServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const { method, url } = req
     if (method === 'POST' && url === '/api/session')           { handleApiSession(res); return }
-    if (method === 'GET'  && url === '/api/agent-results')     { handleGetAgentResults(res); return }
-    if (method === 'POST' && url === '/api/agent-results')     { await handlePostAgentResults(req, res); return }
-    if (method === 'POST' && url === '/api/run-agents')        { handleRunAgents(res); return }
     if (method === 'GET'  && url === '/api/scores')            { handleGetScores(res); return }
     if (method === 'POST' && url === '/api/scores')            { await handlePostScore(req, res); return }
     handle(req, res, parse(url!, true))
@@ -192,11 +93,29 @@ app.prepare().then(async () => {
 
   const io = new Server(httpServer, { cors: { origin: '*' }, path: '/socket.io' })
 
+  // Dashboard watchers get a fresh snapshot every 2 s while anyone is looking.
+  setInterval(() => {
+    if (io.sockets.adapter.rooms.get('dashboard')?.size) {
+      io.to('dashboard').emit('dashboard:update', live.snapshot(serverPoint()))
+    }
+  }, 2000)
+
   io.on('connection', (socket) => {
+    const hello = (): NetHello => buildHello(socket.handshake.headers, socket.handshake.address)
+    const roleIn = (session: Session): PeerStats['role'] | null =>
+      session.playSocketId === socket.id ? 'play' : session.controllerSocketId === socket.id ? 'controller' : null
+
+    socket.on('dashboard:watch', () => {
+      socket.join('dashboard')
+      socket.emit('dashboard:update', live.snapshot(serverPoint()))
+    })
+
     socket.on('create-session', (callback: (data: { sessionId: string }) => void) => {
       let sessionId = generateSessionId()
       while (sessions.has(sessionId)) sessionId = generateSessionId()
-      sessions.set(sessionId, { playSocketId: socket.id, controllerSocketId: null, status: 'waiting' })
+      const pair = live.newPairKey()
+      sessions.set(sessionId, { playSocketId: socket.id, controllerSocketId: null, status: 'waiting', pair })
+      live.register(socket.id, 'play', pair, hello())
       callback({ sessionId })
     })
 
@@ -205,6 +124,7 @@ app.prepare().then(async () => {
       if (!session) { callback({ error: 'Session not found' }); return }
       if (session.playSocketId) { callback({ error: 'Session already has a play screen' }); return }
       session.playSocketId = socket.id
+      live.register(socket.id, 'play', session.pair, hello())
       callback({ ok: true })
     })
 
@@ -214,6 +134,7 @@ app.prepare().then(async () => {
       if (session.controllerSocketId) { callback({ error: 'Session already has a controller' }); return }
       session.controllerSocketId = socket.id
       session.status = 'connected'
+      live.register(socket.id, 'controller', session.pair, hello())
       if (session.playSocketId) io.to(session.playSocketId).emit('controller-connected')
       callback({ ok: true })
     })
@@ -221,6 +142,7 @@ app.prepare().then(async () => {
     socket.on('pump', (data: { sessionId: string }) => {
       const session = sessions.get(data.sessionId)
       if (!session || session.controllerSocketId !== socket.id) return
+      live.countPump(socket.id)
       if (session.playSocketId) io.to(session.playSocketId).emit('pump')
     })
 
@@ -234,6 +156,7 @@ app.prepare().then(async () => {
     socket.on('game-over', (data: { sessionId: string }) => {
       const session = sessions.get(data.sessionId)
       if (!session || session.playSocketId !== socket.id) return
+      live.countGame([session.playSocketId, session.controllerSocketId])
       if (session.controllerSocketId) io.to(session.controllerSocketId).emit('game-over')
     })
 
@@ -244,10 +167,11 @@ app.prepare().then(async () => {
     })
 
     // ─── Network viewer ───────────────────────────────────────────────────
-    // Each socket only ever learns its own location; the other screen gets latency numbers.
+    // Each socket learns its own path. The paired screen (TV ⇄ the phone that scanned its QR)
+    // also gets this socket's city and edge so both can draw the whole route. Never the IP.
     socket.on('net:hello', (callback: (data: unknown) => void) => {
       if (typeof callback !== 'function') return
-      callback(buildHello(socket.handshake.headers, socket.handshake.address))
+      callback(hello())
     })
 
     socket.on('net:ping', (callback: () => void) => {
@@ -255,24 +179,26 @@ app.prepare().then(async () => {
     })
 
     socket.on('net:stats', (stats: RttStats) => {
+      const rtt: RttStats = {
+        mean: Number(stats?.mean) || 0,
+        p95: Number(stats?.p95) || 0,
+        last: Number(stats?.last) || 0,
+        n: Number(stats?.n) || 0,
+      }
+      live.updateRtt(socket.id, rtt)
       for (const session of sessions.values()) {
-        const role: PeerStats['role'] | null =
-          session.playSocketId === socket.id ? 'play'
-          : session.controllerSocketId === socket.id ? 'controller' : null
+        const role = roleIn(session)
         if (!role) continue
         const peer = role === 'play' ? session.controllerSocketId : session.playSocketId
-        const clean: PeerStats = {
-          role,
-          mean: Number(stats?.mean) || 0,
-          p95: Number(stats?.p95) || 0,
-          last: Number(stats?.last) || 0,
-          n: Number(stats?.n) || 0,
-        }
-        if (peer) io.to(peer).emit('net:peer-stats', clean)
+        if (!peer) continue
+        const h = hello()
+        const out: PeerStats = { ...rtt, role, geo: h.self.geo, edge: h.edge }
+        io.to(peer).emit('net:peer-stats', out)
       }
     })
 
     socket.on('disconnect', () => {
+      live.unregister(socket.id)
       for (const [sessionId, session] of sessions.entries()) {
         if (session.controllerSocketId === socket.id) {
           session.controllerSocketId = null

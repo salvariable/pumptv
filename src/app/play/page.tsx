@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { getSocket } from '@/lib/socket'
-import { NetCard } from '@/components/NetCard'
+import { NetPanel } from '@/components/net/NetPanel'
 
 type Status = 'waiting-controller' | 'ready' | 'inflating' | 'success'
 
@@ -156,7 +156,7 @@ export default function PlayScreen() {
         )}
       </div>
 
-      <div style={styles.body}>
+      <div className="play-grid">
       {/* Main stage */}
       <div style={styles.stage}>
 
@@ -275,7 +275,7 @@ export default function PlayScreen() {
         )}
       </div>
 
-      <NetCard />
+      <NetPanel pumps={pumps} />
       </div>
 
       {/* Architecture callout */}
@@ -341,16 +341,7 @@ const styles: Record<string, React.CSSProperties> = {
     color: '#818cf8',
     marginLeft: 'auto',
   },
-  body: {
-    flex: 1,
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 24,
-    padding: '16px 24px',
-    justifyContent: 'center',
-  },
   stage: {
-    flex: '1 1 480px',
     minWidth: 0,
     display: 'flex',
     alignItems: 'center',

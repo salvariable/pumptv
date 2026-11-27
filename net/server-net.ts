@@ -68,6 +68,16 @@ function lookup(ip: string): Pick<NetHello['self'], 'geo' | 'geoStatus'> {
   }
 }
 
+export function placeFor(headers: IncomingHttpHeaders, address: string): string | null {
+  return lookup(clientIp(headers, address)).geo?.label ?? null
+}
+
+export function serverPoint(): NetHello['server'] {
+  const region = process.env.RAILWAY_REPLICA_REGION ?? 'local'
+  const place = region === 'local' ? null : regionPlace(region)
+  return { region, label: place?.label ?? region, lat: place?.lat ?? null, lon: place?.lon ?? null }
+}
+
 export function buildHello(headers: IncomingHttpHeaders, address: string): NetHello {
   const { geo: point, geoStatus } = lookup(clientIp(headers, address))
 
@@ -75,13 +85,10 @@ export function buildHello(headers: IncomingHttpHeaders, address: string): NetHe
   const edgeId = (Array.isArray(edgeHeader) ? edgeHeader[0] : edgeHeader) ?? 'local'
   const edgePlace = edgeId === 'local' ? null : popPlace(edgeId)
 
-  const region = process.env.RAILWAY_REPLICA_REGION ?? 'local'
-  const serverPlace = region === 'local' ? null : regionPlace(region)
-
   return {
     self: { geo: point, geoStatus },
     edge: { id: edgeId, label: edgePlace?.label ?? edgeId, lat: edgePlace?.lat ?? null, lon: edgePlace?.lon ?? null },
-    server: { region, label: serverPlace?.label ?? region, lat: serverPlace?.lat ?? null, lon: serverPlace?.lon ?? null },
+    server: serverPoint(),
     hopByHop,
     attribution: geoStatus === 'ok' ? ATTRIBUTION : null,
   }
