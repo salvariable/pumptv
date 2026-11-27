@@ -10,14 +10,20 @@ import type { useNetStats } from '@/lib/useNetStats'
 type Net = ReturnType<typeof useNetStats>
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
-const COMET_MS = 420
+// A tap's ball crosses the whole route at the measured latency, slowed down like the Network
+// view so each pulse can be followed; the numbers on screen stay real.
+const SLOWMO = 5
+const COMET_MIN_MS = 700
+const COMET_MAX_MS = 1600
+const TRAIL = 5
 const EARTH_KM = 40_075
 // Balloon colors as it fills: indigo → violet → pink → gold.
 const COLORS: [number, string, string][] = [[0, '#818cf8', '#4f46e5'], [0.4, '#c084fc', '#7c3aed'], [0.7, '#f472b6', '#db2777'], [0.9, '#fbbf24', '#f59e0b']]
 
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US')
 
-interface Comet { el: SVGPathElement; label: SVGTextElement; start: number }
+interface Comet { dots: SVGCircleElement[]; label: SVGTextElement; start: number; dur: number; landed: boolean }
+interface Ring { el: SVGCircleElement; x: number; y: number; start: number }
 interface Bit { el: SVGRectElement; x: number; y: number; vx: number; vy: number; rot: number; vr: number; life: number }
 
 /** Quadratic arcs through the nodes (bulging left of travel, like the Network view), mapped to pixels. */
@@ -106,11 +112,11 @@ export function GameScene({ state, net, onPlay }: { state: RoomState; net: Net; 
     knotEl: useRef<SVGPathElement>(null), floor: useRef<SVGEllipseElement>(null), target: useRef<SVGCircleElement>(null),
     stopA: useRef<SVGStopElement>(null), stopB: useRef<SVGStopElement>(null),
   }
-  const anim = useRef({ heat: 0, bumpAt: -1e9, wonAt: 0, comets: [] as Comet[], bits: [] as Bit[] })
+  const anim = useRef({ heat: 0, bumpAt: -1e9, wonAt: 0, comets: [] as Comet[], rings: [] as Ring[], bits: [] as Bit[] })
 
-  // A tap arrived: light the whole route, tail chasing toward the balloon. The tap has already
-  // made the trip when the TV hears about it, so the trail shows where it went instead of
-  // replaying it late; the balloon reacts right away, at the real latency.
+  // A tap arrived: send a ball along its whole route, phone → server → TV → balloon, in slow
+  // motion so each pulse can be followed. The balloon itself already reacts at the real
+  // latency (it reads the room's state); the ball only shows the path the tap took.
   const lastSeq = useRef<number | null>(null)
   useEffect(() => {
     const tap = state.tap
@@ -122,20 +128,21 @@ export function GameScene({ state, net, onPlay }: { state: RoomState; net: Net; 
     if (!(down >= 0 && down < 5000)) down = net.own ? net.own.mean / 2 : 0
     const up = tap.up ?? (net.peer ? net.peer.mean / 2 : 0)
     setLastTap(up + down)
+    const dur = Math.min(COMET_MAX_MS, Math.max(COMET_MIN_MS, (up + down) * SLOWMO))
 
     const a = anim.current
     a.heat = Math.min(1, a.heat + 0.25)
     const layer = refs.fx.current, full = refs.full.current, g = live.current.geom
-    if (!layer || !full || !g || a.comets.length > 12) return
-    const L = full.getTotalLength()
-    const el = document.createElementNS(SVG_NS, 'path')
-    el.setAttribute('d', g.full)
-    el.setAttribute('fill', 'none')
-    el.setAttribute('stroke', '#fbbf24')
-    el.setAttribute('stroke-width', '3')
-    el.setAttribute('stroke-linecap', 'round')
-    el.setAttribute('filter', 'url(#scene-glow)')
-    el.setAttribute('stroke-dasharray', `${L} ${L}`)
+    if (!layer || !full || !g || a.comets.length > 30) return
+    const r = Math.max(5, h * 0.009)
+    const dots = Array.from({ length: TRAIL }, (_, k) => {
+      const c = document.createElementNS(SVG_NS, 'circle')
+      c.setAttribute('fill', '#fbbf24')
+      c.setAttribute('r', String(r * (1 - k * 0.18)))
+      c.setAttribute('opacity', '0')
+      if (k === 0) c.setAttribute('filter', 'url(#scene-pkt-glow)')
+      return c
+    })
     const label = document.createElementNS(SVG_NS, 'text')
     label.setAttribute('fill', '#fbbf24')
     label.setAttribute('font-family', 'monospace')
@@ -143,8 +150,9 @@ export function GameScene({ state, net, onPlay }: { state: RoomState; net: Net; 
     label.setAttribute('font-size', String(Math.max(12, h * 0.022)))
     label.setAttribute('text-anchor', 'end')
     label.textContent = g.km ? `+${fmt(g.km)} km` : ''
-    layer.append(el, label)
-    a.comets.push({ el, label, start: performance.now() })
+    label.style.opacity = '0'
+    layer.append(...dots.slice().reverse(), label)
+    a.comets.push({ dots, label, start: performance.now(), dur, landed: false })
   }, [state.tap?.seq]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Each pump that counted bounces the balloon.
@@ -206,16 +214,44 @@ export function GameScene({ state, net, onPlay }: { state: RoomState; net: Net; 
       }
       if (refs.tether.current) refs.tether.current.style.opacity = String(on ? 0.45 + 0.55 * a.heat : 0.2)
 
-      // Comets
+      // Tap balls: a head and a fading trail riding the route, a ring where they reach the balloon.
+      const full = refs.full.current
+      const L = full ? full.getTotalLength() : 0
       a.comets = a.comets.filter(c => {
-        const f = (now - c.start) / COMET_MS
-        if (f >= 1) { c.el.remove(); c.label.remove(); return false }
-        const L = Number(c.el.getAttribute('stroke-dasharray')!.split(' ')[0])
-        c.el.style.strokeDashoffset = String(-f * L)
-        c.el.style.opacity = String(1 - f * 0.4)
+        const t = (now - c.start) / c.dur
+        if (!full || t >= 1.6) { c.dots.forEach(d => d.remove()); c.label.remove(); return false }
+        const spacing = Math.max(10, L * 0.03)
+        c.dots.forEach((dot, k) => {
+          const at = t * L - k * spacing
+          if (at < 0 || at > L) { dot.setAttribute('opacity', '0'); return }
+          const pt = full.getPointAtLength(at)
+          dot.setAttribute('cx', String(pt.x))
+          dot.setAttribute('cy', String(pt.y))
+          dot.setAttribute('opacity', String(1 - k * 0.2))
+        })
+        if (t >= 1 && !c.landed) {
+          c.landed = true
+          const end = full.getPointAtLength(L)
+          const ring = document.createElementNS(SVG_NS, 'circle')
+          ring.setAttribute('fill', 'none')
+          ring.setAttribute('stroke', '#fbbf24')
+          refs.fx.current?.appendChild(ring)
+          a.rings.push({ el: ring, x: end.x, y: end.y, start: now })
+        }
+        // "+N km" floats up beside the balloon once the ball lands.
+        const f = Math.max(0, (t - 1) / 0.6)
         c.label.setAttribute('x', String(kn.x - R * 0.9))
         c.label.setAttribute('y', String(kn.y - R * 0.6 - f * R * 0.5))
-        c.label.style.opacity = String(1 - f)
+        c.label.style.opacity = String(t < 1 ? 0 : 1 - f)
+        return true
+      })
+      a.rings = a.rings.filter(rg => {
+        const f = (now - rg.start) / 650
+        if (f >= 1) { rg.el.remove(); return false }
+        rg.el.setAttribute('cx', String(rg.x)); rg.el.setAttribute('cy', String(rg.y))
+        rg.el.setAttribute('r', String(6 + f * 28))
+        rg.el.setAttribute('stroke-width', '2')
+        rg.el.setAttribute('opacity', String(1 - f))
         return true
       })
 
@@ -288,7 +324,7 @@ export function GameScene({ state, net, onPlay }: { state: RoomState; net: Net; 
             <stop offset="0.5" stopColor="#080810" stopOpacity="0" />
             <stop offset="0.82" stopColor="#080810" stopOpacity="0.8" />
           </linearGradient>
-          <filter id="scene-glow" x="-20%" y="-20%" width="140%" height="140%">
+          <filter id="scene-pkt-glow" x="-200%" y="-200%" width="500%" height="500%">
             <feGaussianBlur stdDeviation="3" result="b" />
             <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
           </filter>

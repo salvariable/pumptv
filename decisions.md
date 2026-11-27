@@ -5,6 +5,13 @@
 - **Why:** the server is the hub of every route, so "nearest copy of each city to the server" is always the short way; it is a few lines in `route.ts` and keeps the equirectangular SVG with no map library.
 - **Discarded:** a projection library (heavy for a handful of points); splitting lines (the route would leave one side of the screen and come back on the other).
 
+## 2026-11-27 — Tap on the game screen: Network's ball instead of a flash
+- **Context:** on Play, each tap lit the whole route at once and faded in 420 ms; it read as static, while the Network view's ball let you follow each pulse.
+- **Options:** keep the flash; replay the ball and delay the balloon until it lands; ball in slow motion with the balloon still reacting on arrival.
+- **Decision:** the ball (head + 4 fading dots, ring on landing) rides phone → server → TV → balloon at 5× the measured latency (0.7–1.6 s); the balloon and the ms stay real.
+- **Why:** a moving point is what makes the distance felt; tying the balloon to the slow-motion ball would add fake latency to the game.
+- **Discarded:** delaying the balloon until the ball lands (the felt latency would be 5× the real one).
+
 ## 2026-11-27 — Game screen: balloon in front, route on a dim map, a trail instead of a replay
 - **Context:** With the network map as the hero the game stopped being exciting; a first redesign put a small balloon on the map, in the sea. Salvador wanted the balloon back as the hero, the map kept for scale, and the site in English.
 - **Options:** balloon and map in separate panels (before); balloon placed on the map at the TV's city; balloon as a foreground object with the route on a dim, faded map behind and a tether to it. For each tap: replay the trip at real speed once the TV hears of it, or light the whole route at once with the tail chasing toward the balloon.
