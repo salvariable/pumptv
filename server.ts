@@ -2,6 +2,8 @@ import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { parse } from 'url'
 import next from 'next'
 import { Server } from 'socket.io'
+import { buildHello, initNet } from './net/server-net'
+import type { PeerStats, RttStats } from './src/lib/net-types'
 
 const dev = process.env.NODE_ENV !== 'production'
 const hostname = '0.0.0.0'
@@ -174,7 +176,9 @@ function handleRunAgents(res: ServerResponse) {
 
 // ─── App bootstrap ────────────────────────────────────────────────────────────
 
-app.prepare().then(() => {
+app.prepare().then(async () => {
+  await initNet()
+
   const httpServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const { method, url } = req
     if (method === 'POST' && url === '/api/session')           { handleApiSession(res); return }
@@ -237,6 +241,35 @@ app.prepare().then(() => {
       const session = sessions.get(data.sessionId)
       if (!session || session.controllerSocketId !== socket.id) return
       if (session.playSocketId) io.to(session.playSocketId).emit('game-reset')
+    })
+
+    // ─── Network viewer ───────────────────────────────────────────────────
+    // Each socket only ever learns its own location; the other screen gets latency numbers.
+    socket.on('net:hello', (callback: (data: unknown) => void) => {
+      if (typeof callback !== 'function') return
+      callback(buildHello(socket.handshake.headers, socket.handshake.address))
+    })
+
+    socket.on('net:ping', (callback: () => void) => {
+      if (typeof callback === 'function') callback()
+    })
+
+    socket.on('net:stats', (stats: RttStats) => {
+      for (const session of sessions.values()) {
+        const role: PeerStats['role'] | null =
+          session.playSocketId === socket.id ? 'play'
+          : session.controllerSocketId === socket.id ? 'controller' : null
+        if (!role) continue
+        const peer = role === 'play' ? session.controllerSocketId : session.playSocketId
+        const clean: PeerStats = {
+          role,
+          mean: Number(stats?.mean) || 0,
+          p95: Number(stats?.p95) || 0,
+          last: Number(stats?.last) || 0,
+          n: Number(stats?.n) || 0,
+        }
+        if (peer) io.to(peer).emit('net:peer-stats', clean)
+      }
     })
 
     socket.on('disconnect', () => {

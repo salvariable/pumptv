@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { getSocket } from '@/lib/socket'
+import { NetCard } from '@/components/NetCard'
 
 type Status = 'waiting-controller' | 'ready' | 'inflating' | 'success'
 
@@ -155,6 +156,7 @@ export default function PlayScreen() {
         )}
       </div>
 
+      <div style={styles.body}>
       {/* Main stage */}
       <div style={styles.stage}>
 
@@ -273,6 +275,9 @@ export default function PlayScreen() {
         )}
       </div>
 
+      <NetCard />
+      </div>
+
       {/* Architecture callout */}
       <div style={styles.archBar}>
         <span style={styles.archItem}>
@@ -303,7 +308,7 @@ const styles: Record<string, React.CSSProperties> = {
   root: {
     display: 'flex',
     flexDirection: 'column',
-    height: '100vh',
+    minHeight: '100vh',
     background: '#080810',
     color: '#fff',
     userSelect: 'none',
@@ -336,8 +341,17 @@ const styles: Record<string, React.CSSProperties> = {
     color: '#818cf8',
     marginLeft: 'auto',
   },
-  stage: {
+  body: {
     flex: 1,
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 24,
+    padding: '16px 24px',
+    justifyContent: 'center',
+  },
+  stage: {
+    flex: '1 1 480px',
+    minWidth: 0,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',

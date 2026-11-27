@@ -4,8 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "next build",
+    "build": "node scripts/geoip-download.mjs --if-missing && next build",
     "start": "NODE_ENV=production tsx server.ts",
+    "geoip": "node scripts/geoip-download.mjs",
     "agents": "tsx agents/runner.ts",
     "agent:speed": "tsx agents/speed-demon.ts",
     "agent:human": "tsx agents/average-human.ts",
@@ -16,12 +17,13 @@
     "agent:nnbt": "tsx agents/neural-net.ts"
   },
   "dependencies": {
+    "maxmind": "^4.3.29",
     "next": "^15.3.1",
+    "qrcode.react": "^4.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1",
-    "qrcode.react": "^4.2.0",
     "uuid": "^11.1.0"
   },
   "devDependencies": {
@@ -29,7 +31,7 @@
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@types/uuid": "^10.0.0",
-    "typescript": "^5.8.3",
-    "tsx": "^4.19.4"
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
   }
 }
