@@ -1,4 +1,4 @@
-import { createAgentSession, simulateBalloon, submitScore, sleep, WIN_THRESHOLD, AgentRunResult } from './lib/session.js'
+import { createAgentSession, sleep, WIN_THRESHOLD, AgentRunResult } from './lib/session.js'
 
 export async function runSpeedDemon(): Promise<AgentRunResult> {
   const session = await createAgentSession()
@@ -9,14 +9,13 @@ export async function runSpeedDemon(): Promise<AgentRunResult> {
   await new Promise<void>(resolve => {
     const interval = setInterval(() => {
       session.pump()
-      const size = simulateBalloon(session.receivedPumps(), Date.now() - start)
+      const size = session.balloon()
       if (size >= WIN_THRESHOLD) { clearInterval(interval); resolve() }
     }, 10)
   })
 
   const timeMs = Date.now() - start
   const pumps = session.receivedPumps()
-  await submitScore('SPEED', pumps, timeMs, 'speed-demon')
   session.cleanup()
 
   return {

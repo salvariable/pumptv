@@ -1,4 +1,4 @@
-import { createAgentSession, simulateBalloon, submitScore, WIN_THRESHOLD, PUMP_AMOUNT, DECAY_INTERVAL_MS, AgentRunResult } from './lib/session.js'
+import { createAgentSession, WIN_THRESHOLD, PUMP_AMOUNT, DECAY_INTERVAL_MS, AgentRunResult } from './lib/session.js'
 
 // Q-Learning: learn pump interval through simulated trial and error.
 // State = balloon bin (0-10), Actions = intervals in ms.
@@ -52,7 +52,7 @@ export async function runQLearner(): Promise<AgentRunResult> {
   await new Promise<void>(resolve => {
     function step() {
       const elapsed  = Date.now() - start
-      const balloonSize = simulateBalloon(session.receivedPumps(), elapsed)
+      const balloonSize = session.balloon()
 
       if (balloonSize >= WIN_THRESHOLD) { resolve(); return }
 
@@ -71,7 +71,6 @@ export async function runQLearner(): Promise<AgentRunResult> {
   const pumps       = session.receivedPumps()
   const avgInterval = Math.round(usedIntervals.reduce((a, b) => a + b, 0) / usedIntervals.length)
 
-  await submitScore('QBOT', pumps, timeMs, 'q-learner')
   session.cleanup()
 
   return {

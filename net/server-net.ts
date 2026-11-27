@@ -14,7 +14,7 @@ const GEOIP_DB = process.env.GEOIP_DB ?? path.join(process.cwd(), 'data', 'dbip-
 const ATTRIBUTION = 'IP Geolocation by DB-IP (db-ip.com), CC BY 4.0'
 
 let geo: Reader<CityResponse> | null = null
-let hopByHop: NetHello['hopByHop'] = { available: false, reason: 'probando…' }
+let hopByHop: NetHello['hopByHop'] = { available: false, reason: 'probing…' }
 
 export async function initNet() {
   if (existsSync(GEOIP_DB)) {
@@ -60,7 +60,7 @@ function lookup(ip: string): Pick<NetHello['self'], 'geo' | 'geoStatus'> {
   const country = r.country?.iso_code ?? r.country?.names?.en
   return {
     geo: {
-      label: [city, country].filter(Boolean).join(', ') || 'Desconocido',
+      label: [city, country].filter(Boolean).join(', ') || 'Unknown',
       lat: r.location?.latitude ?? null,
       lon: r.location?.longitude ?? null,
     },
@@ -118,9 +118,9 @@ async function probeTraceroute(): Promise<NetHello['hopByHop']> {
     const hopLines = r.out.split('\n').filter(l => /^\s*\d+[:?]?\s/.test(l))
     const answered = hopLines.filter(l => /\d+\.\d+\.\d+\.\d+/.test(l)).length
     if (answered > 0) {
-      return { available: true, reason: `${cmd} recibió respuesta de ${answered}/${hopLines.length || 3} saltos de prueba` }
+      return { available: true, reason: `${cmd} got replies from ${answered}/${hopLines.length || 3} test hops` }
     }
-    return { available: false, reason: `${cmd} existe pero ningún salto respondió (ICMP filtrado)` }
+    return { available: false, reason: `${cmd} exists but no hop replied (ICMP filtered)` }
   }
-  return { available: false, reason: 'el contenedor no tiene tracepath ni traceroute' }
+  return { available: false, reason: 'the container has neither tracepath nor traceroute' }
 }

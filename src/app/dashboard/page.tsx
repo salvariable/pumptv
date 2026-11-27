@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react'
 import { getSocket } from '@/lib/socket'
 import { LiveMap } from '@/components/net/LiveMap'
-import type { DashboardSnapshot, HumanScore, LiveScreen } from '@/lib/net-types'
+import type { DashboardSnapshot, LiveScreen } from '@/lib/net-types'
+import type { BoardEntry } from '@/lib/room'
 
 const ROLE = { play: '📺', controller: '📱' } as const
 
@@ -23,7 +24,7 @@ function pingColor(ms: number | null | undefined) {
 
 export default function Dashboard() {
   const [snap, setSnap] = useState<DashboardSnapshot | null>(null)
-  const [scores, setScores] = useState<HumanScore[]>([])
+  const [scores, setScores] = useState<BoardEntry[]>([])
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -56,38 +57,38 @@ export default function Dashboard() {
       <header style={st.header}>
         <span style={st.logo}>PUMP.TV</span>
         <span style={st.title}>DASHBOARD</span>
-        <span style={st.live}><span style={st.dot} /> en vivo</span>
-        <a href="/play" style={st.play}>Jugar →</a>
+        <span style={st.live}><span style={st.dot} /> live</span>
+        <a href="/play" style={st.play}>Play →</a>
       </header>
 
       <main style={st.main}>
         <div style={st.kpis}>
-          <Kpi k="En línea ahora" v={String(live.length)} sub={`${pairs.size} ${pairs.size === 1 ? 'sesión' : 'sesiones'}`} />
-          <Kpi k="Partidas" v={String(snap?.totals.games ?? 0)} sub={snap ? `desde hace ${ago(now - snap.totals.since)} (último deploy)` : '…'} />
-          <Kpi k="Ping promedio" v={avgPing != null ? `${Math.round(avgPing)} ms` : '—'} sub="RTT al servidor, en vivo" color={pingColor(avgPing)} />
-          <Kpi k="Países ahora" v={String(countries.size)} sub={snap ? `${snap.totals.screens} pantallas desde el deploy` : '…'} />
+          <Kpi k="Online now" v={String(live.length)} sub={`${pairs.size} ${pairs.size === 1 ? 'room' : 'rooms'}`} />
+          <Kpi k="Rounds won" v={String(snap?.totals.games ?? 0)} sub={snap ? `in the last ${ago(now - snap.totals.since)} (since the deploy)` : '…'} />
+          <Kpi k="Average ping" v={avgPing != null ? `${Math.round(avgPing)} ms` : '—'} sub="RTT to the server, live" color={pingColor(avgPing)} />
+          <Kpi k="Countries now" v={String(countries.size)} sub={snap ? `${snap.totals.screens} screens since the deploy` : '…'} />
         </div>
 
         <section style={st.card}>
-          <h2 style={st.h2}>Quién está jugando</h2>
+          <h2 style={st.h2}>Who is playing</h2>
           <div style={st.mapWrap}>
-            {snap ? <LiveMap snap={snap} /> : <p style={st.empty}>Conectando…</p>}
-            {snap && live.length === 0 && <p style={st.mapEmpty}>Nadie en línea. Abre <a href="/play" style={st.link}>/play</a> y escanea el QR.</p>}
+            {snap ? <LiveMap snap={snap} /> : <p style={st.empty}>Connecting…</p>}
+            {snap && live.length === 0 && <p style={st.mapEmpty}>No one online. Open <a href="/play" style={st.link}>/play</a> and scan the QR.</p>}
           </div>
 
           <table style={st.table}>
             <thead>
               <tr>
-                <th style={st.th}></th><th style={st.th}>Ciudad</th><th style={st.th}>Edge</th>
-                <th style={{ ...st.th, textAlign: 'right' }}>Ping ahora</th><th style={{ ...st.th, textAlign: 'right' }}>Media · p95</th>
-                <th style={{ ...st.th, textAlign: 'right' }}>Pumps</th><th style={{ ...st.th, textAlign: 'right' }}>Conectado</th>
+                <th style={st.th}></th><th style={st.th}>City</th><th style={st.th}>Edge</th>
+                <th style={{ ...st.th, textAlign: 'right' }}>Ping now</th><th style={{ ...st.th, textAlign: 'right' }}>Mean · p95</th>
+                <th style={{ ...st.th, textAlign: 'right' }}>Pumps</th><th style={{ ...st.th, textAlign: 'right' }}>Connected</th>
               </tr>
             </thead>
             <tbody>
               {[...pairs.values()].flatMap((group, gi) => group.map((s, i) => (
                 <tr key={s.key} style={i === 0 && gi > 0 ? { borderTop: '1px solid rgba(255,255,255,0.08)' } : undefined}>
                   <td style={st.td}>{ROLE[s.role]}</td>
-                  <td style={st.td}>{s.place?.label ?? 'red privada'}</td>
+                  <td style={st.td}>{s.place?.label ?? 'private network'}</td>
                   <td style={{ ...st.td, ...st.mono }}>{s.edge}</td>
                   <td style={{ ...st.td, ...st.mono, textAlign: 'right', color: pingColor(s.rtt?.last), fontWeight: 800, fontSize: 16 }}>
                     {s.rtt ? `${Math.round(s.rtt.last)} ms` : '—'}
@@ -103,8 +104,8 @@ export default function Dashboard() {
 
         <div style={st.cols}>
           <section style={st.card}>
-            <h2 style={st.h2}>Récords</h2>
-            {scores.length === 0 ? <p style={st.empty}>Todavía nadie infló el globo.</p> : (
+            <h2 style={st.h2}>Leaderboard</h2>
+            {scores.length === 0 ? <p style={st.empty}>No one has inflated the balloon yet.</p> : (
               <ol style={st.list}>
                 {scores.slice(0, 10).map((s, i) => (
                   <li key={`${s.timestamp}-${i}`} style={st.li}>
@@ -120,18 +121,18 @@ export default function Dashboard() {
           </section>
 
           <section style={st.card}>
-            <h2 style={st.h2}>Visitas recientes</h2>
-            {!snap?.recent.length ? <p style={st.empty}>Sin visitas desde el último deploy.</p> : (
+            <h2 style={st.h2}>Recent visits</h2>
+            {!snap?.recent.length ? <p style={st.empty}>No visits since the last deploy.</p> : (
               <ol style={st.list}>
                 {snap.recent.slice(0, 12).map((v, i) => (
                   <li key={i} style={{ ...st.li, gridTemplateColumns: '24px minmax(0,1fr) auto auto auto' }}>
                     <span>{ROLE[v.role]}</span>
-                    <span style={st.place}>{v.place ?? 'red privada'}</span>
+                    <span style={st.place}>{v.place ?? 'private network'}</span>
                     <span style={{ ...st.mono, color: pingColor(v.rttMean) }}>{v.rttMean != null ? `${Math.round(v.rttMean)} ms` : '—'}</span>
                     <span style={{ ...st.mono, color: 'rgba(255,255,255,0.4)' }}>
-                      {v.role === 'controller' ? `${v.pumps} pumps` : `${v.games} partidas`} · {ago(v.durationMs)}
+                      {v.role === 'controller' ? `${v.pumps} pumps` : `${v.games} rounds`} · {ago(v.durationMs)}
                     </span>
-                    <span style={{ color: 'rgba(255,255,255,0.3)' }}>hace {ago(now - v.endedAt)}</span>
+                    <span style={{ color: 'rgba(255,255,255,0.3)' }}>{ago(now - v.endedAt)} ago</span>
                   </li>
                 ))}
               </ol>
@@ -140,8 +141,8 @@ export default function Dashboard() {
         </div>
 
         <p style={st.foot}>
-          Ubicación aproximada por ciudad con una base GeoIP local; la IP nunca se guarda ni se muestra.
-          Todo vive en memoria y se borra en cada deploy. <a href="https://db-ip.com" target="_blank" rel="noreferrer" style={st.link}>IP Geolocation by DB-IP</a>, CC BY 4.0.
+          Approximate location by city from a local GeoIP database; the IP is never stored or shown.
+          Everything lives in memory and is wiped on every deploy. <a href="https://db-ip.com" target="_blank" rel="noreferrer" style={st.link}>IP Geolocation by DB-IP</a>, CC BY 4.0.
         </p>
       </main>
     </div>

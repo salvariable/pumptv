@@ -6,7 +6,7 @@
  * Measures: does the server clean up state correctly on each disconnect/reconnect?
  */
 import { io } from 'socket.io-client'
-import { createAgentSession, SERVER_URL, sleep, fmt, AgentRunResult } from './lib/session.js'
+import { createAgentSession, waitForState, SERVER_URL, sleep, fmt, AgentRunResult } from './lib/session.js'
 
 const ROUNDS = 5
 const PLAY_DURATION_MS = 2000
@@ -26,11 +26,9 @@ export async function runDisconnectAgent(): Promise<AgentRunResult> {
     // Track if play socket got the disconnect event
     let gotDisconnect = false
     const disconnectPromise = new Promise<void>(resolve => {
-      session.playSocket.once('controller-disconnected', () => {
-        gotDisconnect = true
-        resolve()
-      })
-      setTimeout(resolve, 1000) // timeout fallback
+      waitForState(session.playSocket, st => !st.phone, 1000)
+        .then(() => { gotDisconnect = true; resolve() })
+        .catch(() => resolve())
     })
 
     // Abruptly disconnect controller
@@ -45,13 +43,13 @@ export async function runDisconnectAgent(): Promise<AgentRunResult> {
         newController.once('connect', resolve)
         newController.once('connect_error', reject)
       })
+      const back = waitForState(session.playSocket, st => st.phone, 1000)
       await new Promise<void>((resolve, reject) => {
-        session.playSocket.once('controller-connected', resolve)
-        newController.emit('join-session', { sessionId: session.sessionId }, (res: { ok?: boolean; error?: string }) => {
-          if (res.error) reject(new Error(res.error))
+        newController.emit('room:phone', { roomId: session.sessionId, client: `agent-${i}` }, (res: { ok?: boolean; error?: string }) => {
+          if (res.error) reject(new Error(res.error)); else resolve()
         })
-        setTimeout(() => reject(new Error('timeout')), 1000)
       })
+      await back
       reconnected = true
       // Update internal controller socket reference for next round
       ;(session as { controllerSocket: typeof newController }).controllerSocket = newController

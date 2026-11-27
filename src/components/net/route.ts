@@ -26,7 +26,7 @@ export interface Route {
   km: number | null
 }
 
-const TITLES: Record<NodeKind, string> = { phone: '📱 Celular', tv: '📺 Tele', edge: 'Edge', server: '🖥️ Servidor' }
+const TITLES: Record<NodeKind, string> = { phone: '📱 Phone', tv: '📺 TV', edge: 'Edge', server: '🖥️ Server' }
 
 interface Stop { kind: NodeKind; id?: string; label: string; lat: number | null; lon: number | null }
 
@@ -36,7 +36,7 @@ function stop(kind: NodeKind, p: NetPoint | null | undefined, fallback: string, 
 
 function titleFor(stops: Stop[]): string {
   const kinds = new Set(stops.map(s => s.kind))
-  if (kinds.has('phone') && kinds.has('tv')) return '📱📺 Celular y tele'
+  if (kinds.has('phone') && kinds.has('tv')) return '📱📺 Phone & TV'
   const parts: string[] = []
   for (const s of stops) {
     const t = s.kind === 'edge' ? `Edge ${s.id ?? ''}`.trim() : TITLES[s.kind]
@@ -61,11 +61,11 @@ export function buildRoute(role: 'play' | 'controller', hello: NetHello | null, 
   const tv = role === 'play' ? mine : theirs
 
   const stops: (Stop | null)[] = [
-    phone ? stop('phone', phone.geo, 'red local') : null,
+    phone ? stop('phone', phone.geo, 'local network') : null,
     phone && phone.edge.id !== 'local' ? stop('edge', phone.edge, phone.edge.id, phone.edge.id) : null,
     stop('server', hello.server, hello.server.label),
     tv && tv.edge.id !== 'local' ? stop('edge', tv.edge, tv.edge.id, tv.edge.id) : null,
-    tv ? stop('tv', tv.geo, 'red local') : null,
+    tv ? stop('tv', tv.geo, 'local network') : null,
   ]
   const serverIndex = stops.findIndex(s => s?.kind === 'server')
   const geoStops = stops.filter((s): s is Stop => !!s && s.lat != null && s.lon != null)

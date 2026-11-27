@@ -1,4 +1,4 @@
-import { createAgentSession, simulateBalloon, submitScore, WIN_THRESHOLD, AgentRunResult } from './lib/session.js'
+import { createAgentSession, WIN_THRESHOLD, AgentRunResult } from './lib/session.js'
 
 // Tiny pre-trained MLP: [balloonNorm, elapsedNorm] → pump probability
 // Architecture: 2 inputs → 4 hidden (ReLU) → 1 output (sigmoid)
@@ -37,7 +37,7 @@ export async function runNeuralNet(): Promise<AgentRunResult> {
   await new Promise<void>(resolve => {
     const interval = setInterval(() => {
       const elapsed      = Date.now() - start
-      const balloonSize  = simulateBalloon(session.receivedPumps(), elapsed)
+      const balloonSize  = session.balloon()
 
       if (balloonSize >= WIN_THRESHOLD) { clearInterval(interval); resolve(); return }
 
@@ -50,7 +50,6 @@ export async function runNeuralNet(): Promise<AgentRunResult> {
   const timeMs = Date.now() - start
   const pumps  = session.receivedPumps()
 
-  await submitScore('NNBT', pumps, timeMs, 'neural-net')
   session.cleanup()
 
   return {

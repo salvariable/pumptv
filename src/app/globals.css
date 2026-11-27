@@ -51,16 +51,9 @@ body {
   100% { transform: scale(1); filter: brightness(1); }
 }
 
-/* /play: game on the left, network map on the right; stacked on narrow screens */
-.play-grid {
-  flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-  gap: 24px;
-  padding: 20px 28px;
-  min-height: 0;
+/* /play: the leaderboard sheet slides over the game */
+@keyframes slide-in {
+  from { transform: translateX(100%); }
+  to   { transform: translateX(0); }
 }
-@media (max-width: 1000px) {
-  .play-grid { grid-template-columns: minmax(0, 1fr); }
-  .play-grid > section { min-height: 560px; }
-}
+

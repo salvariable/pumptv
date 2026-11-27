@@ -1,4 +1,4 @@
-import { createAgentSession, simulateBalloon, submitScore, WIN_THRESHOLD, PUMP_AMOUNT, DECAY_AMOUNT, DECAY_INTERVAL_MS, AgentRunResult } from './lib/session.js'
+import { createAgentSession, WIN_THRESHOLD, PUMP_AMOUNT, DECAY_AMOUNT, DECAY_INTERVAL_MS, AgentRunResult } from './lib/session.js'
 
 // Solve for the pump interval that wins in exactly TARGET_MS:
 //   total_gain = WIN_THRESHOLD + (TARGET_MS / DECAY_INTERVAL_MS) * DECAY_AMOUNT
@@ -18,14 +18,13 @@ export async function runStrategist(): Promise<AgentRunResult> {
   await new Promise<void>(resolve => {
     const interval = setInterval(() => {
       session.pump()
-      const size = simulateBalloon(session.receivedPumps(), Date.now() - start)
+      const size = session.balloon()
       if (size >= WIN_THRESHOLD) { clearInterval(interval); resolve() }
     }, INTERVAL_MS)
   })
 
   const timeMs = Date.now() - start
   const pumps = session.receivedPumps()
-  await submitScore('STRAT', pumps, timeMs, 'strategist')
   session.cleanup()
 
   return {

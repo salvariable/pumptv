@@ -20,7 +20,7 @@ export function LiveMap({ snap }: { snap: DashboardSnapshot }) {
 
   return (
     <svg viewBox="0 8 360 142" width="100%" style={{ display: 'block' }} role="img"
-      aria-label={`${spots.size} ciudades en línea`}>
+      aria-label={`${spots.size} cities online`}>
       <defs>
         <filter id="live-glow" x="-100%" y="-100%" width="300%" height="300%">
           <feGaussianBlur stdDeviation="1.2" result="b" />

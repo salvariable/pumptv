@@ -1,3 +1,17 @@
+## 2026-11-27 — Game screen: balloon in front, route on a dim map, a trail instead of a replay
+- **Context:** With the network map as the hero the game stopped being exciting; a first redesign put a small balloon on the map, in the sea. Salvador wanted the balloon back as the hero, the map kept for scale, and the site in English.
+- **Options:** balloon and map in separate panels (before); balloon placed on the map at the TV's city; balloon as a foreground object with the route on a dim, faded map behind and a tether to it. For each tap: replay the trip at real speed once the TV hears of it, or light the whole route at once with the tail chasing toward the balloon.
+- **Decision:** foreground balloon (color by fill, bounce per pump, tremble near the goal, confetti) over a dim map; the route is dim at rest and lights up with traffic; each tap is a trail, and the balloon reacts as soon as the tap arrives. All UI in English.
+- **Why:** the TV only learns about a tap when it arrives. Replaying the trip afterwards would add a second latency to what the player feels and contradict the number on screen; a trail shows where the air went without lying about when.
+- **Discarded:** the replay (doubles perceived latency); the balloon in the sea (reads as a dot on a map, not the thing you are inflating).
+
+## 2026-11-27 — The server owns one room state; the phone is the TV's remote
+- **Context:** Going from /play to the leaderboard reloaded the page, which created a new session and QR, while the phone stayed in the old one; PLAY AGAIN then started a round against nobody because the server acknowledged `game-start` without a TV. Each screen had its own state machine and the server only relayed events.
+- **Options:** patch the relay (persist the session id, refuse game-start without a TV); move the whole state to the server and have both screens render it.
+- **Decision:** a server-side room with a versioned state (view, round, balloon, last tap, board, presence); screens send intents (`view`, `play`, `pump`, `save-name`). The room code lives in the URL and sessionStorage; the views live inside /play; the phone's tabs and the TV's mouse move the same state. The server computes the balloon and the round time; screens share the math and a clock offset estimated from ping acks.
+- **Why:** patches would keep two state machines that can drift again at the next edge case; one state removes the class of bug. It also makes scores trustworthy (the server times the round) and is relay-friendly: an extra hop only delays snapshots, and a client keeps the newest version.
+- **Discarded:** the patched relay; scores posted by the TV (trivially spoofable); a phone-side map sheet (the TV's Network view replaces it).
+
 ## 2026-11-27 — Network map as the hero, city shared within the pair and on /dashboard
 - **Context:** The first card was too small to notice; Salvador wants the route and the ping to be the most attractive thing on screen, and /dashboard to show human players with their live ping and location instead of agent tests.
 - **Options:** keep each screen's location private to itself; share it only inside the TV ⇄ phone pair; share it in the pair and on the public dashboard.

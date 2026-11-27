@@ -1,4 +1,4 @@
-import { createAgentSession, simulateBalloon, submitScore, WIN_THRESHOLD, PUMP_AMOUNT, DECAY_INTERVAL_MS, DECAY_AMOUNT, AgentRunResult } from './lib/session.js'
+import { createAgentSession, WIN_THRESHOLD, PUMP_AMOUNT, DECAY_INTERVAL_MS, DECAY_AMOUNT, AgentRunResult } from './lib/session.js'
 
 // Epsilon-Greedy Multi-Armed Bandit: explore N arms (pump intervals),
 // pick the one with the lowest average completion time, then exploit it.
@@ -42,7 +42,7 @@ export async function runBandit(): Promise<AgentRunResult> {
   await new Promise<void>(resolve => {
     const interval = setInterval(() => {
       session.pump()
-      const size = simulateBalloon(session.receivedPumps(), Date.now() - start)
+      const size = session.balloon()
       if (size >= WIN_THRESHOLD) { clearInterval(interval); resolve() }
     }, best.interval)
   })
@@ -50,7 +50,6 @@ export async function runBandit(): Promise<AgentRunResult> {
   const timeMs = Date.now() - start
   const pumps  = session.receivedPumps()
 
-  await submitScore('BNDT', pumps, timeMs, 'bandit')
   session.cleanup()
 
   return {

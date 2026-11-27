@@ -67,11 +67,3 @@ export interface DashboardSnapshot {
   totals: { games: number; screens: number; since: number }
   server: NetPoint & { region: string }
 }
-
-export interface HumanScore {
-  name: string
-  pumps: number
-  timeMs: number
-  place: string | null
-  timestamp: number
-}

@@ -33,7 +33,7 @@ interface Burst { el: SVGCircleElement; start: number; size: number }
 export interface Pad { top: number; right: number; bottom: number; left: number }
 
 /** Fit the nodes inside the box minus pixel padding (room for overlays and labels). */
-function fitView(nodes: RouteNode[], W: number, H: number, pad: Pad, geo: boolean) {
+export function fitView(nodes: RouteNode[], W: number, H: number, pad: Pad, geo: boolean) {
   const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y)
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys)
   const minSpan = geo ? 24 : 120
@@ -213,7 +213,7 @@ export function RouteMap({ route, pad, pumps, pingSeq, pingFrom, timings }: Prop
         height={size.h}
         style={{ display: 'block' }}
         role="img"
-        aria-label={`Recorrido: ${route.nodes.map(n => `${n.title} (${n.sub})`).join(' → ')}`}
+        aria-label={`Route: ${route.nodes.map(n => `${n.title} (${n.sub})`).join(' → ')}`}
       >
         <defs>
           <filter id="pkt-glow" x="-200%" y="-200%" width="500%" height="500%">
@@ -239,7 +239,7 @@ export function RouteMap({ route, pad, pumps, pingSeq, pingFrom, timings }: Prop
           </>
         ) : (
           <text x={view.x + view.w / 2} y={view.y + view.h - 24 * px} textAnchor="middle" fontSize={11 * px} fill="rgba(255,255,255,0.25)" letterSpacing={3 * px}>
-            MODO LOCAL · SIN UBICACIONES REALES
+            LOCAL MODE · NO REAL LOCATIONS
           </text>
         )}
         <rect x={view.x} y={view.y} width={view.w} height={view.h} fill="url(#map-vignette)" />

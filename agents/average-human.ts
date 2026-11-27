@@ -1,4 +1,4 @@
-import { createAgentSession, simulateBalloon, submitScore, WIN_THRESHOLD, AgentRunResult } from './lib/session.js'
+import { createAgentSession, WIN_THRESHOLD, AgentRunResult } from './lib/session.js'
 
 // 200ms = ~5 taps/sec, middle of the empirical 4–6 taps/sec range for casual mobile users
 const INTERVAL_MS = 200
@@ -12,14 +12,13 @@ export async function runAverageHuman(): Promise<AgentRunResult> {
   await new Promise<void>(resolve => {
     const interval = setInterval(() => {
       session.pump()
-      const size = simulateBalloon(session.receivedPumps(), Date.now() - start)
+      const size = session.balloon()
       if (size >= WIN_THRESHOLD) { clearInterval(interval); resolve() }
     }, INTERVAL_MS)
   })
 
   const timeMs = Date.now() - start
   const pumps = session.receivedPumps()
-  await submitScore('HUMAN', pumps, timeMs, 'average-human')
   session.cleanup()
 
   return {

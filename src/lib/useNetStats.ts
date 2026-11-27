@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { getSocket } from '@/lib/socket'
+import { addClockSample, getSocket } from '@/lib/socket'
 import type { NetHello, PeerStats, RttStats } from '@/lib/net-types'
 
 const PING_EVERY_MS = 2000
@@ -15,11 +15,12 @@ function summarize(samples: number[]): RttStats | null {
 }
 
 /**
- * Pings the server over Socket.IO every 2 s (ack round trip), keeps the last 20 RTTs
+ * Pings the server over Socket.IO every 2 s (ack round trip), keeps the last 20 RTTs,
+ * feeds the server-clock estimate from each ack
  * and shares mean/p95 with the other screen of the session (the server adds this
  * screen's city and edge so the pair can draw the whole route).
  */
-export function useNetStats() {
+export function useNetStats(peerPresent: boolean) {
   const [hello, setHello] = useState<NetHello | null>(null)
   const [own, setOwn] = useState<RttStats | null>(null)
   const [peer, setPeer] = useState<PeerStats | null>(null)
@@ -35,9 +36,12 @@ export function useNetStats() {
     const ping = () => {
       if (!socket.connected) return
       const t0 = performance.now()
-      socket.timeout(PING_EVERY_MS).emit('net:ping', (err: Error | null) => {
+      const sentAt = Date.now()
+      socket.timeout(PING_EVERY_MS).emit('net:ping', (err: Error | null, serverAt?: number) => {
         if (err) return
-        samples.push(performance.now() - t0)
+        const rtt = performance.now() - t0
+        if (typeof serverAt === 'number') addClockSample(serverAt, sentAt, rtt)
+        samples.push(rtt)
         if (samples.length > WINDOW) samples.shift()
         const stats = summarize(samples)
         setOwn(stats)
@@ -48,13 +52,10 @@ export function useNetStats() {
     }
 
     const onPeer = (s: PeerStats) => setPeer(s)
-    const onPeerGone = () => setPeer(null)
 
     askHello()
     socket.on('connect', askHello)
     socket.on('net:peer-stats', onPeer)
-    socket.on('controller-disconnected', onPeerGone)
-    socket.on('play-disconnected', onPeerGone)
     ping()
     const timer = setInterval(ping, PING_EVERY_MS)
 
@@ -62,10 +63,11 @@ export function useNetStats() {
       clearInterval(timer)
       socket.off('connect', askHello)
       socket.off('net:peer-stats', onPeer)
-      socket.off('controller-disconnected', onPeerGone)
-      socket.off('play-disconnected', onPeerGone)
     }
   }, [])
+
+  // The other screen left the room: its stats are stale.
+  useEffect(() => { if (!peerPresent) setPeer(null) }, [peerPresent])
 
   return { hello, own, peer, seq, transport }
 }
